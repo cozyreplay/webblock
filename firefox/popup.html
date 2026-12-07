@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WebBlock</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <img src="WebBlockIcon48.png" alt="">
+    <h1>WebBlock</h1>
+    <span id="greeting" class="greeting"></span>
+  </header>
+
+  <form id="appLockForm" class="row" hidden>
+    <label for="appPin" class="sr-only">Popup PIN</label>
+    <input id="appPin" type="password" name="wb-pin-entry" autocomplete="off" inputmode="numeric"
+           readonly placeholder="Enter PIN to open WebBlock">
+    <button type="submit" class="primary">Open</button>
+  </form>
+  <p id="appLockStatus" role="status" aria-live="polite" class="error-text" hidden></p>
+
+  <main id="app">
+  <button id="blockCurrent" class="primary wide" type="button" hidden></button>
+
+  <form id="addForm" class="row" style="margin-top: 8px">
+    <label for="siteInput" class="sr-only">Website to block</label>
+    <input id="siteInput" type="text" inputmode="url" autocomplete="off" autocapitalize="off"
+           spellcheck="false" placeholder="Site to block, e.g. reddit.com">
+    <button type="submit" class="primary">Block</button>
+  </form>
+
+  <p id="status" role="status" aria-live="polite"></p>
+
+  <form id="unlockForm" class="row" hidden>
+    <label for="unlockPin" class="sr-only">PIN</label>
+    <input id="unlockPin" type="password" name="wb-pin-entry" autocomplete="off" inputmode="numeric" readonly placeholder="Enter PIN to make changes">
+    <button type="submit">Unlock</button>
+  </form>
+
+  <section>
+    <div class="list-header">
+      <h2>Blocked sites</h2>
+      <span id="count" class="muted"></span>
+    </div>
+    <label for="filterInput" class="sr-only">Search blocked sites</label>
+    <input id="filterInput" type="search" autocomplete="off" placeholder="Search…" hidden>
+    <ul id="list"></ul>
+    <p id="empty" class="muted" hidden>Nothing blocked yet. Type a site above to get started.</p>
+  </section>
+
+  <div class="tools">
+    <button id="exportButton" type="button">Export</button>
+    <button id="importButton" type="button">Import</button>
+    <input id="importFile" type="file" accept=".json,application/json" hidden>
+  </div>
+
+  <details>
+    <summary>PIN lock (optional)</summary>
+    <div id="lockOff">
+      <p class="muted">Ask for a PIN before sites can be removed or unblocked.</p>
+      <form id="setPinForm" class="row">
+        <label for="newPin" class="sr-only">New PIN</label>
+        <input id="newPin" type="password" name="wb-pin-entry" autocomplete="off" inputmode="numeric" readonly placeholder="New PIN (4+ characters)">
+        <button type="submit">Set PIN</button>
+      </form>
+    </div>
+    <div id="lockOn" hidden>
+      <p class="muted">PIN lock is on. Forgot the PIN? Removing the add-on resets everything.</p>
+      <button id="clearPinButton" type="button" class="danger wide">Turn off PIN lock</button>
+    </div>
+  </details>
+
+  <details>
+    <summary>Popup PIN (optional)</summary>
+    <div id="appLockOff">
+      <p class="muted">Ask for a separate PIN before this popup can be opened at all.</p>
+      <form id="setAppPinForm" class="row">
+        <label for="newAppPin" class="sr-only">New popup PIN</label>
+        <input id="newAppPin" type="password" name="wb-pin-entry" autocomplete="off" inputmode="numeric" readonly placeholder="New popup PIN (4+ characters)">
+        <button type="submit">Set PIN</button>
+      </form>
+    </div>
+    <div id="appLockOn" hidden>
+      <p class="muted">The popup asks for a PIN each time it opens.</p>
+      <button id="clearAppPinButton" type="button" class="danger wide">Turn off popup PIN</button>
+    </div>
+  </details>
+  </main>
+
+  <script src="lib.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

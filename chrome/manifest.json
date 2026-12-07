@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "WebBlock",
+  "description": "Block distracting websites with one click.",
+  "version": "2.0",
+  "minimum_chrome_version": "102",
+  "permissions": ["storage", "declarativeNetRequestWithHostAccess", "webNavigation"],
+  "host_permissions": ["http://*/*", "https://*/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "WebBlock",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "WebBlockIcon16.png",
+      "48": "WebBlockIcon48.png",
+      "128": "WebBlockIcon.png"
+    }
+  },
+  "web_accessible_resources": [
+    {
+      "resources": ["blocked.html"],
+      "matches": ["http://*/*", "https://*/*"]
+    }
+  ],
+  "icons": {
+    "16": "WebBlockIcon16.png",
+    "48": "WebBlockIcon48.png",
+    "128": "WebBlockIcon.png"
+  }
+}

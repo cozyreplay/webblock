@@ -1,0 +1,389 @@
+"use strict";
+
+/**
+ * Shared logic for the background script, popup and block page.
+ * Pure helpers (normalize / match) have no browser dependencies so they can be
+ * tested in Node; storage and PIN helpers use the `browser.*` API.
+ *
+ * A block entry looks like "example.com" or "example.com/some/path".
+ * It matches the host itself and all of its subdomains, and, when a path is
+ * given, only URLs whose path is that path or sits below it.
+ */
+const WB = (() => {
+  const SITES_KEY = "blockedSites";
+  const LOCK_KEY = "lock";
+  const APP_LOCK_KEY = "appLock";
+  const OPTIONS_KEY = "siteOptions";
+  const MAX_NOTE_LENGTH = 300;
+  const MAX_SITES = 1000;
+  const MAX_EXCEPTIONS = 20; // per blocked entry
+  const MAX_ENTRY_LENGTH = 200;
+  const MAX_IMPORT_BYTES = 1024 * 1024;
+  const PIN_MIN_LENGTH = 4;
+  const PBKDF2_ITERATIONS = 150000;
+
+  // ---------- Entries & matching (pure) ----------
+
+  function isValidHost(host) {
+    if (host.length > 253) return false;
+    if (!/^([a-z0-9-]+\.)*[a-z0-9-]+$/.test(host)) return false;
+    return host.includes(".") || host === "localhost";
+  }
+
+  /** "https://www.Reddit.com/r/Foo/?x=1" -> "reddit.com/r/foo". Returns null if invalid. */
+  function normalizeEntry(input) {
+    if (typeof input !== "string") return null;
+    let text = input.trim().toLowerCase();
+    if (!text || text.length > MAX_ENTRY_LENGTH || /\s/.test(text)) return null;
+    if (!/^[a-z][a-z0-9+.-]*:\/\//.test(text)) text = "http://" + text;
+
+    let url;
+    try {
+      url = new URL(text);
+    } catch {
+      return null;
+    }
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+
+    const host = url.hostname.replace(/^www\./, "").replace(/\.$/, "");
+    if (!isValidHost(host)) return null;
+    const path = url.pathname.replace(/^\/+|\/+$/g, "");
+    return path ? `${host}/${path.toLowerCase()}` : host;
+  }
+
+  /** Just the site (no path) of a full URL, normalized. Null for non-web URLs. */
+  function siteOf(urlString) {
+    try {
+      const url = new URL(urlString);
+      return normalizeEntry(url.hostname);
+    } catch {
+      return null;
+    }
+  }
+
+  function parseTarget(urlString) {
+    try {
+      const url = new URL(urlString);
+      if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+      return {
+        host: url.hostname.replace(/\.$/, "").toLowerCase(),
+        path: url.pathname.toLowerCase(),
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  // `options` maps entry -> { exact?: true, note?: string, allow?: string[] }. `exact` means subdomains are not blocked,
+  // except "www.", which counts as the site itself (normalizeEntry strips it from entries).
+  function entryMatches(entry, target, options) {
+    const slash = entry.indexOf("/");
+    const host = slash === -1 ? entry : entry.slice(0, slash);
+    const path = slash === -1 ? "" : entry.slice(slash); // includes leading "/"
+
+    const exact = Boolean(options && options[entry] && options[entry].exact);
+    const isSite = target.host === host || target.host === "www." + host;
+    if (!isSite && (exact || !target.host.endsWith("." + host))) return false;
+    if (!path) return true;
+    return target.path === path || target.path.startsWith(path + "/");
+  }
+
+  // ---------- Exceptions (pure) ----------
+
+  function exceptionsOf(options, entry) {
+    const list = options && options[entry] && options[entry].allow;
+    return Array.isArray(list) ? list.filter((x) => typeof x === "string") : [];
+  }
+
+  /** How specific an entry is: more host labels first, then a longer path. */
+  function rankOf(entry) {
+    const slash = entry.indexOf("/");
+    const host = slash === -1 ? entry : entry.slice(0, slash);
+    return host.split(".").length * 1000 + (entry.length - host.length) + 1;
+  }
+
+  // An exception covers its own host (and "www.") plus everything below its path.
+  const exceptionMatches = (exception, target) =>
+    entryMatches(exception, target, { [exception]: { exact: true } });
+
+  /**
+   * All entries in `sites` that block `urlString`. An exception overrides the entry it belongs to
+   * and any broader entry; a more specific entry still blocks.
+   */
+  function findMatches(sites, urlString, options) {
+    const target = parseTarget(urlString);
+    if (!target) return [];
+    let allowed = 0;
+    for (const entry of sites) {
+      if (exceptionsOf(options, entry).some((x) => exceptionMatches(x, target))) {
+        allowed = Math.max(allowed, rankOf(entry));
+      }
+    }
+    return sites.filter((entry) => rankOf(entry) > allowed && entryMatches(entry, target, options));
+  }
+
+  function isBlocked(sites, urlString, options) {
+    return findMatches(sites, urlString, options).length > 0;
+  }
+
+  // ---------- Block list storage ----------
+
+  async function getSites() {
+    const data = await browser.storage.local.get(SITES_KEY);
+    const list = data[SITES_KEY];
+    return Array.isArray(list) ? list.filter((s) => typeof s === "string") : [];
+  }
+
+  /**
+   * Adds entries (typed by the user or imported). Invalid and duplicate entries are
+   * skipped. Returns { added, invalid, duplicates, full }.
+   */
+  async function addSites(rawEntries) {
+    const sites = await getSites();
+    const known = new Set(sites);
+    const result = { added: [], invalid: 0, duplicates: 0, full: false };
+
+    for (const raw of rawEntries) {
+      const entry = normalizeEntry(raw);
+      if (!entry) {
+        result.invalid++;
+      } else if (known.has(entry)) {
+        result.duplicates++;
+      } else if (sites.length >= MAX_SITES) {
+        result.full = true;
+        break;
+      } else {
+        sites.push(entry);
+        known.add(entry);
+        result.added.push(entry);
+      }
+    }
+
+    if (result.added.length) await browser.storage.local.set({ [SITES_KEY]: sites });
+    return result;
+  }
+
+  /** Removes entries and their options. Returns the options that were removed (for Undo). */
+  async function removeSites(entries) {
+    const doomed = new Set(entries);
+    const [sites, options] = await Promise.all([getSites(), getOptions()]);
+    const removedOptions = {};
+    for (const entry of doomed) {
+      if (options[entry]) {
+        removedOptions[entry] = options[entry];
+        delete options[entry];
+      }
+    }
+    await browser.storage.local.set({
+      [SITES_KEY]: sites.filter((s) => !doomed.has(s)),
+      [OPTIONS_KEY]: options,
+    });
+    return removedOptions;
+  }
+
+  /**
+   * Cleans up lists saved by older versions (full URLs, mixed case, duplicates).
+   * Entries that cannot be normalized are kept as they are, never silently dropped.
+   */
+  async function migrateSites() {
+    const [original, options] = await Promise.all([getSites(), getOptions()]);
+    let moved = false;
+    const seen = new Set();
+    const cleaned = [];
+    for (const site of original) {
+      const entry = normalizeEntry(site) || site;
+      if (entry !== site && options[site]) {
+        options[entry] = { ...options[site], ...options[entry] };
+        delete options[site];
+        moved = true;
+      }
+      if (!seen.has(entry)) {
+        seen.add(entry);
+        cleaned.push(entry);
+      }
+    }
+    if (cleaned.length !== original.length || cleaned.some((s, i) => s !== original[i])) {
+      await browser.storage.local.set({ [SITES_KEY]: cleaned });
+    }
+    if (moved) await browser.storage.local.set({ [OPTIONS_KEY]: options });
+    return cleaned;
+  }
+
+  /** Parses a JSON export (an array of strings, or { blockedSites: [...] }). */
+  function parseImport(text) {
+    if (text.length > MAX_IMPORT_BYTES) throw new Error("File is too large.");
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      throw new Error("That file is not valid JSON.");
+    }
+    if (data && !Array.isArray(data) && Array.isArray(data[SITES_KEY])) data = data[SITES_KEY];
+    if (!Array.isArray(data)) throw new Error("Expected a list of sites.");
+    return data;
+  }
+
+  // ---------- Optional PIN lock ----------
+
+  const toBase64 = (bytes) => btoa(String.fromCharCode(...bytes));
+  const fromBase64 = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+
+  async function hashPin(pin, salt) {
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(pin), "PBKDF2", false, [
+      "deriveBits",
+    ]);
+    const bits = await crypto.subtle.deriveBits(
+      { name: "PBKDF2", hash: "SHA-256", salt, iterations: PBKDF2_ITERATIONS },
+      key,
+      256
+    );
+    return new Uint8Array(bits);
+  }
+
+  // `key` picks which PIN: LOCK_KEY (unblocking / removing sites) or APP_LOCK_KEY (opening the popup).
+  async function hasLock(key = LOCK_KEY) {
+    const data = await browser.storage.local.get(key);
+    return Boolean(data[key]);
+  }
+
+  async function setPin(pin, key = LOCK_KEY) {
+    if (typeof pin !== "string" || pin.length < PIN_MIN_LENGTH) {
+      throw new Error(`PIN must be at least ${PIN_MIN_LENGTH} characters.`);
+    }
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const hash = await hashPin(pin, salt);
+    await browser.storage.local.set({ [key]: { salt: toBase64(salt), hash: toBase64(hash) } });
+  }
+
+  /** True if the PIN is right (or if no lock is set). */
+  async function verifyPin(pin, key = LOCK_KEY) {
+    const data = await browser.storage.local.get(key);
+    const lock = data[key];
+    if (!lock) return true;
+    try {
+      const expected = fromBase64(lock.hash);
+      const actual = await hashPin(String(pin), fromBase64(lock.salt));
+      let diff = expected.length ^ actual.length;
+      for (let i = 0; i < actual.length; i++) diff |= actual[i] ^ (expected[i] || 0);
+      return diff === 0;
+    } catch {
+      return false;
+    }
+  }
+
+  async function clearLock(key = LOCK_KEY) {
+    await browser.storage.local.remove(key);
+  }
+
+  /**
+   * Stops Firefox from autofilling saved/generated passwords into a PIN box: the field is
+   * read-only (so it is skipped by autofill) until the user focuses or taps it.
+   */
+  function protectPinInput(input) {
+    input.setAttribute("autocomplete", "off");
+    input.setAttribute("name", "wb-pin-entry");
+    input.readOnly = true;
+    const enable = () => {
+      input.readOnly = false;
+    };
+    input.addEventListener("focus", enable, { once: true });
+    input.addEventListener("pointerdown", enable, { once: true });
+  }
+
+  // ---------- Per-site options (subdomains toggle, note) ----------
+
+  async function getOptions() {
+    const data = await browser.storage.local.get(OPTIONS_KEY);
+    const options = data[OPTIONS_KEY];
+    return options && typeof options === "object" && !Array.isArray(options) ? options : {};
+  }
+
+  /** Merges `patch` ({exact, note}) into the options for `entry`; empty options are dropped. */
+  async function setOption(entry, patch) {
+    const options = await getOptions();
+    const next = { ...(options[entry] || {}) };
+    if ("exact" in patch) {
+      if (patch.exact) next.exact = true;
+      else delete next.exact;
+    }
+    if ("note" in patch) {
+      const note = String(patch.note || "").trim().slice(0, MAX_NOTE_LENGTH);
+      if (note) next.note = note;
+      else delete next.note;
+    }
+    if (Object.keys(next).length) options[entry] = next;
+    else delete options[entry];
+    await browser.storage.local.set({ [OPTIONS_KEY]: options });
+  }
+
+  /** Allows one page (and those below it) on a blocked entry. Returns the stored exception. */
+  async function addException(entry, raw) {
+    // Query strings are not matched, so accepting one would allow far more than was typed.
+    if (String(raw).includes("?")) throw new Error("Exceptions can't include a \"?\" part.");
+    const exception = normalizeEntry(raw);
+    if (!exception) throw new Error("That doesn't look like a link.");
+    if (exception === entry) throw new Error("That is the blocked site itself.");
+    const target = parseTarget("http://" + exception);
+    if (!entryMatches(entry, target)) throw new Error(`The link must be part of ${entry}`);
+
+    const options = await getOptions();
+    if (!entryMatches(entry, target, options)) throw new Error("That link isn't blocked by this entry.");
+    const list = exceptionsOf(options, entry);
+    if (list.includes(exception)) throw new Error("That exception is already there.");
+    if (list.length >= MAX_EXCEPTIONS) throw new Error(`Limit of ${MAX_EXCEPTIONS} exceptions reached.`);
+    options[entry] = { ...options[entry], allow: [...list, exception] };
+    await browser.storage.local.set({ [OPTIONS_KEY]: options });
+    return exception;
+  }
+
+  async function removeException(entry, exception) {
+    const options = await getOptions();
+    const next = { ...options[entry] };
+    next.allow = exceptionsOf(options, entry).filter((x) => x !== exception);
+    if (!next.allow.length) delete next.allow;
+    if (Object.keys(next).length) options[entry] = next;
+    else delete options[entry];
+    await browser.storage.local.set({ [OPTIONS_KEY]: options });
+  }
+
+  /** Puts back options saved earlier (used by Undo after a removal). */
+  async function restoreOptions(saved) {
+    const entries = Object.entries(saved || {});
+    if (!entries.length) return;
+    const options = await getOptions();
+    for (const [entry, value] of entries) options[entry] = value;
+    await browser.storage.local.set({ [OPTIONS_KEY]: options });
+  }
+
+  return {
+    SITES_KEY,
+    LOCK_KEY,
+    APP_LOCK_KEY,
+    OPTIONS_KEY,
+    MAX_SITES,
+    MAX_NOTE_LENGTH,
+    PIN_MIN_LENGTH,
+    protectPinInput,
+    getOptions,
+    setOption,
+    restoreOptions,
+    exceptionsOf,
+    addException,
+    removeException,
+    normalizeEntry,
+    siteOf,
+    findMatches,
+    isBlocked,
+    getSites,
+    addSites,
+    removeSites,
+    migrateSites,
+    parseImport,
+    hasLock,
+    setPin,
+    verifyPin,
+    clearLock,
+  };
+})();
+
+if (typeof module !== "undefined") module.exports = WB;

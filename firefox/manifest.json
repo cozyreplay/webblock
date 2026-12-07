@@ -1,0 +1,33 @@
+{
+  "manifest_version": 2,
+  "name": "WebBlock",
+  "description": "Block distracting websites with one click.",
+  "version": "2.0",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "{8dab095a-833d-47db-b967-9497aa4984e5}",
+      "strict_min_version": "78.0"
+    }
+  },
+  "permissions": ["storage", "webRequest", "webRequestBlocking", "<all_urls>"],
+  "content_security_policy": "script-src 'self'; object-src 'none'",
+  "background": {
+    "scripts": ["lib.js", "background.js"],
+    "persistent": true
+  },
+  "browser_action": {
+    "default_title": "WebBlock",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "WebBlockIcon16.png",
+      "48": "WebBlockIcon48.png",
+      "128": "WebBlockIcon.png"
+    }
+  },
+  "web_accessible_resources": ["blocked.html"],
+  "icons": {
+    "16": "WebBlockIcon16.png",
+    "48": "WebBlockIcon48.png",
+    "128": "WebBlockIcon.png"
+  }
+}

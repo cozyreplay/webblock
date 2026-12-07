@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Site blocked</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="blocked-page">
+  <img src="WebBlockIcon.png" alt="">
+  <h1>This site is blocked</h1>
+  <p id="url" class="url"></p>
+  <p id="note" class="note" hidden></p>
+  <p class="muted">Blocked by WebBlock</p>
+
+  <form id="unblockForm" class="actions" hidden>
+    <label for="pin" class="sr-only">PIN</label>
+    <input id="pin" type="password" name="wb-pin-entry" autocomplete="off" inputmode="numeric" readonly placeholder="Enter PIN to unblock" hidden>
+    <p id="message" role="status" aria-live="polite" class="muted" hidden></p>
+    <button id="unblockButton" type="submit"></button>
+  </form>
+
+  <div class="actions">
+    <button id="backButton" type="button" class="primary">Go back</button>
+  </div>
+
+  <script src="lib.js"></script>
+  <script src="blocked.js"></script>
+</body>
+</html>
