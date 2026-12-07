@@ -24,25 +24,32 @@
 
 ### Firefox
 
-![Block page with the WebBlock popup open](firefox/screenshots/Screenshot%202026-12-07%20031422.png)
+![Block page with a custom note, with the popup open](firefox/screenshots/Screenshot%202026-12-07%20040212.png)
 
 | Popup | PIN settings |
 | :---: | :---: |
-| ![Popup with an empty block list](firefox/screenshots/Screenshot%202026-12-07%20031337.png) | ![PIN lock and popup PIN settings](firefox/screenshots/Screenshot%202026-12-07%20031355.png) |
-| **Site options** | **Note on the block page** |
-| ![Subdomain and note options for a blocked site](firefox/screenshots/Screenshot%202026-12-07%20031445.png) | ![Custom note shown on the block page](firefox/screenshots/Screenshot%202026-12-07%20031511.png) |
+| ![Popup with one blocked site](firefox/screenshots/Screenshot%202026-12-07%20040101.png) | ![PIN lock and popup PIN settings](firefox/screenshots/Screenshot%202026-12-07%20040506.png) |
+| **Site options** | **Exceptions** |
+| ![Subdomain and note options for a blocked site](firefox/screenshots/Screenshot%202026-12-07%20040529.png) | ![Adding a link that stays allowed](firefox/screenshots/Screenshot%202026-12-07%20040253.png) |
+| **Settings** | **Block page** |
+| ![Version 1.1 matching setting](firefox/screenshots/Screenshot%202026-12-07%20040259.png) | ![Block page without a note](firefox/screenshots/Screenshot%202026-12-07%20040233.png) |
 
 ### Chrome
 
-![Block page with the WebBlock popup open](chrome/screenshots/Screenshot%202026-12-07%20031650.png)
+![Block page with a custom note, with the popup open](chrome/screenshots/Screenshot%202026-12-07%20035946.png)
 
 | Popup | PIN settings |
 | :---: | :---: |
-| ![Popup with an empty block list](chrome/screenshots/Screenshot%202026-12-07%20031629.png) | ![PIN lock and popup PIN settings](chrome/screenshots/Screenshot%202026-12-07%20031636.png) |
-| **Site options** | **Note on the block page** |
-| ![Subdomain and note options for a blocked site](chrome/screenshots/Screenshot%202026-12-07%20031701.png) | ![Custom note shown on the block page](chrome/screenshots/Screenshot%202026-12-07%20031717.png) |
+| ![Popup with one blocked site](chrome/screenshots/Screenshot%202026-12-07%20035906.png) | ![PIN lock and popup PIN settings](chrome/screenshots/Screenshot%202026-12-07%20035854.png) |
+| **Site options** | **Exceptions** |
+| ![Subdomain and note options for a blocked site](chrome/screenshots/Screenshot%202026-12-07%20035921.png) | ![Adding a link that stays allowed](chrome/screenshots/Screenshot%202026-12-07%20040030.png) |
+| **Settings** | **Block page** |
+| ![Version 1.1 matching setting](chrome/screenshots/Screenshot%202026-12-07%20040010.png) | ![Block page without a note](chrome/screenshots/Screenshot%202026-12-07%20035959.png) |
 
 ## Installation
+
+- **Firefox:** [get WebBlock from Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/webblock/)
+- **Chrome:** [Chrome Web Store](#) (coming soon)
 
 ### Firefox
 
@@ -70,15 +77,34 @@ Requires Chrome 102 or later. WebBlock is not on the Chrome Web Store, so load i
 3. Use **Options** next to a site to change subdomain blocking, add a note or add exceptions.
 4. To allow a link, type it under **Exceptions** and press **Allow**. Pages below that link are allowed too.
 
+## Exceptions
+
+An exception keeps one link available on a site that is otherwise blocked. For example, block `reddit.com` and allow `reddit.com/r/kanye`.
+
+1. Click **Options** next to the blocked site.
+2. Type the link under **Exceptions** and press **Allow**.
+
+- Pages below the link are allowed too (`/r/kanye/comments`), but similar names (`/r/kanyewest`) stay blocked.
+- An exception covers the host you type and `www.`, so `old.reddit.com/r/kanye` needs its own.
+- Links with a `?` part cannot be added.
+- With the PIN lock on, changing exceptions needs the PIN.
+
+## Version 1.1 matching
+
+Click the cog icon in the popup to open Settings. This option is **off by default**. Turn it on if you are upgrading from 1.1 and your list relies on how it matched.
+
+| Entry | Off | On |
+|---|---|---|
+| `reddit` | Blocks nothing | Blocks any address containing `reddit` |
+| `youtube.com/watch?v=abc` | Blocks every `youtube.com/watch` page | Blocks only that video |
+
 ## Good to know
 
 - The PINs are there to add friction, not security. Removing the extension resets everything.
 - The popup PIN only protects the popup. To require a PIN for unblocking from the block page, turn on the PIN lock.
-- By default query strings are ignored: `youtube.com/watch?v=abc` blocks every `youtube.com/watch` page, and a bare word such as `reddit` blocks nothing.
-- With **Version 1.1 matching** on, a bare word blocks any address containing it, and a query must match (parameters in the order written). Turn it on if you are upgrading from 1.1 and relied on either.
 - Queries are kept for entries saved by 1.1, and for entries added while the setting is on.
 - Export saves the list of sites only, not notes, exceptions, subdomain settings or PINs.
-- An exception applies to the exact host you type (and `www.`), cannot include a `?` part, and does not override a more specific blocked entry. Each site can have up to 20.
+- An exception does not override a more specific blocked entry. Each site can have up to 20.
 - Only pages you navigate to are blocked, not content embedded in other pages.
 - The list can hold up to 1000 sites.
 
