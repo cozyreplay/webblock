@@ -14,6 +14,7 @@ const WB = (() => {
   const LOCK_KEY = "lock";
   const APP_LOCK_KEY = "appLock";
   const OPTIONS_KEY = "siteOptions";
+  const LEGACY_KEY = "legacyMatching"; // setting: match the way version 1.1 did; off by default
   const MAX_NOTE_LENGTH = 300;
   const MAX_SITES = 1000;
   const MAX_EXCEPTIONS = 20; // per blocked entry
@@ -31,8 +32,13 @@ const WB = (() => {
     return host.includes(".") || host === "localhost";
   }
 
-  /** "https://www.Reddit.com/r/Foo/?x=1" -> "reddit.com/r/foo". Returns null if invalid. */
-  function normalizeEntry(input) {
+  const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+  /**
+   * "https://www.Reddit.com/r/Foo/?x=1" -> "reddit.com/r/foo". Returns null if invalid.
+   * With `legacy`, the query is kept ("reddit.com/r/foo?x=1") and a bare word is accepted.
+   */
+  function normalizeEntry(input, legacy = false) {
     if (typeof input !== "string") return null;
     let text = input.trim().toLowerCase();
     if (!text || text.length > MAX_ENTRY_LENGTH || /\s/.test(text)) return null;
@@ -47,10 +53,35 @@ const WB = (() => {
     if (url.protocol !== "http:" && url.protocol !== "https:") return null;
 
     const host = url.hostname.replace(/^www\./, "").replace(/\.$/, "");
-    if (!isValidHost(host)) return null;
+    if (!isValidHost(host)) {
+      const word = input.trim().toLowerCase();
+      return legacy && /^[a-z0-9_-]{3,}$/.test(word) ? word : null;
+    }
     const path = url.pathname.replace(/^\/+|\/+$/g, "");
-    return path ? `${host}/${path.toLowerCase()}` : host;
+    const entry = path ? `${host}/${path.toLowerCase()}` : host;
+    const query = legacy ? url.search.slice(1).split("&").filter(Boolean).join("&") : "";
+    return query ? `${entry}?${query.toLowerCase()}` : entry;
   }
+
+  /**
+   * Splits a stored entry for matching. A "word" is an entry that is not a web address; it only
+   * works with `legacy`. Without `legacy`, any query on an entry is ignored.
+   */
+  function parseEntry(entry, legacy) {
+    if (!normalizeEntry(entry) && legacy) return { word: entry.toLowerCase() };
+    const mark = entry.indexOf("?");
+    const base = mark === -1 ? entry : entry.slice(0, mark);
+    const slash = base.indexOf("/");
+    return {
+      host: slash === -1 ? base : base.slice(0, slash),
+      path: slash === -1 ? "" : base.slice(slash), // includes leading "/"
+      query: legacy && mark !== -1 ? entry.slice(mark + 1) : "",
+    };
+  }
+
+  // The entry's parameters must appear whole and in the same order; others may surround them.
+  const queryPattern = (query) =>
+    `(?:[^#]*&)?${query.split("&").map(escapeRegex).join("&(?:[^#]*&)?")}(?:&[^#]*)?`;
 
   /** Just the site (no path) of a full URL, normalized. Null for non-web URLs. */
   function siteOf(urlString) {
@@ -69,6 +100,8 @@ const WB = (() => {
       return {
         host: url.hostname.replace(/\.$/, "").toLowerCase(),
         path: url.pathname.toLowerCase(),
+        query: url.search.slice(1).toLowerCase(),
+        href: url.href.toLowerCase(),
       };
     } catch {
       return null;
@@ -77,14 +110,17 @@ const WB = (() => {
 
   // `options` maps entry -> { exact?: true, note?: string, allow?: string[] }. `exact` means subdomains are not blocked,
   // except "www.", which counts as the site itself (normalizeEntry strips it from entries).
-  function entryMatches(entry, target, options) {
-    const slash = entry.indexOf("/");
-    const host = slash === -1 ? entry : entry.slice(0, slash);
-    const path = slash === -1 ? "" : entry.slice(slash); // includes leading "/"
+  function entryMatches(entry, target, options, legacy) {
+    const { word, host, path, query } = parseEntry(entry, legacy);
+    if (word) return target.href.includes(word);
 
     const exact = Boolean(options && options[entry] && options[entry].exact);
     const isSite = target.host === host || target.host === "www." + host;
     if (!isSite && (exact || !target.host.endsWith("." + host))) return false;
+    if (query) {
+      const samePath = target.path === path || target.path === path + "/";
+      return samePath && new RegExp(`^${queryPattern(query)}$`).test(target.query);
+    }
     if (!path) return true;
     return target.path === path || target.path.startsWith(path + "/");
   }
@@ -96,11 +132,11 @@ const WB = (() => {
     return Array.isArray(list) ? list.filter((x) => typeof x === "string") : [];
   }
 
-  /** How specific an entry is: more host labels first, then a longer path. */
-  function rankOf(entry) {
-    const slash = entry.indexOf("/");
-    const host = slash === -1 ? entry : entry.slice(0, slash);
-    return host.split(".").length * 1000 + (entry.length - host.length) + 1;
+  /** How specific an entry is: more host labels first, then a longer path and query. */
+  function rankOf(entry, legacy) {
+    const { word, host, path, query } = parseEntry(entry, legacy);
+    if (word) return 1; // a word is broader than any address
+    return host.split(".").length * 1000 + path.length + (query ? query.length + 1 : 0) + 1;
   }
 
   // An exception covers its own host (and "www.") plus everything below its path.
@@ -111,42 +147,43 @@ const WB = (() => {
    * All entries in `sites` that block `urlString`. An exception overrides the entry it belongs to
    * and any broader entry; a more specific entry still blocks.
    */
-  function findMatches(sites, urlString, options) {
+  function findMatches(sites, urlString, options, legacy) {
     const target = parseTarget(urlString);
     if (!target) return [];
     let allowed = 0;
     for (const entry of sites) {
       if (exceptionsOf(options, entry).some((x) => exceptionMatches(x, target))) {
-        allowed = Math.max(allowed, rankOf(entry));
+        allowed = Math.max(allowed, rankOf(entry, legacy));
       }
     }
-    return sites.filter((entry) => rankOf(entry) > allowed && entryMatches(entry, target, options));
+    return sites.filter(
+      (entry) => rankOf(entry, legacy) > allowed && entryMatches(entry, target, options, legacy)
+    );
   }
 
-  function isBlocked(sites, urlString, options) {
-    return findMatches(sites, urlString, options).length > 0;
+  function isBlocked(sites, urlString, options, legacy) {
+    return findMatches(sites, urlString, options, legacy).length > 0;
   }
 
   // ---------- Blocking rules ----------
 
-  const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
   /** The condition matching the same URLs as `entryMatches`, or null if nothing can match. */
-  function buildCondition(entry, exact) {
-    const slash = entry.indexOf("/");
-    const host = slash === -1 ? entry : entry.slice(0, slash);
-    const path = slash === -1 ? "" : entry.slice(slash); // includes leading "/"
-    if (!isValidHost(host) || !/^[\x21-\x7e]+$/.test(entry)) return null;
+  function buildCondition(entry, exact, legacy) {
+    const { word, host, path, query } = parseEntry(entry, legacy);
+    if (!/^[\x21-\x7e]+$/.test(entry)) return null;
+    const common = { isUrlFilterCaseSensitive: false, resourceTypes: ["main_frame"] };
+    if (word) return { regexFilter: `^https?://.*${escapeRegex(word)}.*$`, ...common };
+    if (!isValidHost(host)) return null;
 
     // `requestDomains` covers the host and its subdomains; an exact entry also pins the host here.
     const authority = exact ? `(?:[^/@]*@)?(?:www\\.)?${escapeRegex(host)}\\.?(?::[0-9]+)?` : "[^/]+";
-    const rest = path ? `${escapeRegex(path)}(?:[/?#].*)?` : "/.*";
+    let rest = path ? `${escapeRegex(path)}(?:[/?#].*)?` : "/.*";
+    if (query) rest = `${escapeRegex(path)}/?\\?${queryPattern(query)}(?:#.*)?`;
 
     return {
       regexFilter: `^https?://${authority}${rest}$`,
-      isUrlFilterCaseSensitive: false,
       requestDomains: [host],
-      resourceTypes: ["main_frame"],
+      ...common,
     };
   }
 
@@ -157,13 +194,13 @@ const WB = (() => {
    * first so that they survive if the list has to be cut to the browser's rule limit.
    * The original URL is appended after "#" because rules cannot URL-encode it into a query.
    */
-  function buildRules(sites, options, blockPageUrl) {
+  function buildRules(sites, options, blockPageUrl, legacy) {
     const allows = [];
     const redirects = [];
     for (const entry of sites) {
-      const priority = rankOf(entry);
+      const priority = rankOf(entry, legacy);
       const exact = Boolean(options && options[entry] && options[entry].exact);
-      const condition = buildCondition(entry, exact);
+      const condition = buildCondition(entry, exact, legacy);
       if (!condition) continue;
       const redirect = { regexSubstitution: `${blockPageUrl}#\\0` };
       redirects.push({ priority, action: { type: "redirect", redirect }, condition });
@@ -197,12 +234,12 @@ const WB = (() => {
    * skipped. Returns { added, invalid, duplicates, full }.
    */
   async function addSites(rawEntries) {
-    const sites = await getSites();
+    const [sites, legacy] = await Promise.all([getSites(), getLegacy()]);
     const known = new Set(sites);
     const result = { added: [], invalid: 0, duplicates: 0, full: false };
 
     for (const raw of rawEntries) {
-      const entry = normalizeEntry(raw);
+      const entry = normalizeEntry(raw, legacy);
       if (!entry) {
         result.invalid++;
       } else if (known.has(entry)) {
@@ -249,7 +286,7 @@ const WB = (() => {
     const seen = new Set();
     const cleaned = [];
     for (const site of original) {
-      const entry = normalizeEntry(site) || site;
+      const entry = normalizeEntry(site, true) || site;
       if (entry !== site && options[site]) {
         options[entry] = { ...options[site], ...options[entry] };
         delete options[site];
@@ -279,6 +316,17 @@ const WB = (() => {
     if (data && !Array.isArray(data) && Array.isArray(data[SITES_KEY])) data = data[SITES_KEY];
     if (!Array.isArray(data)) throw new Error("Expected a list of sites.");
     return data;
+  }
+
+  // ---------- Settings ----------
+
+  async function getLegacy() {
+    const data = await chrome.storage.local.get(LEGACY_KEY);
+    return data[LEGACY_KEY] === true;
+  }
+
+  async function setLegacy(on) {
+    await chrome.storage.local.set({ [LEGACY_KEY]: Boolean(on) });
   }
 
   // ---------- Optional PIN lock ----------
@@ -382,10 +430,11 @@ const WB = (() => {
     if (!exception) throw new Error("That doesn't look like a link.");
     if (exception === entry) throw new Error("That is the blocked site itself.");
     const target = parseTarget("http://" + exception);
-    if (!entryMatches(entry, target)) throw new Error(`The link must be part of ${entry}`);
+    const legacy = await getLegacy();
+    if (!entryMatches(entry, target, undefined, legacy)) throw new Error(`The link must be part of ${entry}`);
 
     const options = await getOptions();
-    if (!entryMatches(entry, target, options)) throw new Error("That link isn't blocked by this entry.");
+    if (!entryMatches(entry, target, options, legacy)) throw new Error("That link isn't blocked by this entry.");
     const list = exceptionsOf(options, entry);
     if (list.includes(exception)) throw new Error("That exception is already there.");
     if (list.length >= MAX_EXCEPTIONS) throw new Error(`Limit of ${MAX_EXCEPTIONS} exceptions reached.`);
@@ -418,6 +467,7 @@ const WB = (() => {
     LOCK_KEY,
     APP_LOCK_KEY,
     OPTIONS_KEY,
+    LEGACY_KEY,
     MAX_SITES,
     MAX_NOTE_LENGTH,
     PIN_MIN_LENGTH,
@@ -432,6 +482,9 @@ const WB = (() => {
     addException,
     removeException,
     normalizeEntry,
+    parseEntry,
+    getLegacy,
+    setLegacy,
     siteOf,
     findMatches,
     isBlocked,

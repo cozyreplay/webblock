@@ -15,6 +15,8 @@ const state = {
   appLocked: false, // a popup PIN is set
   appUnlocked: false, // the popup PIN was entered in this popup session
   expanded: new Set(), // sites whose options panel is open
+  legacy: false, // version 1.1 matching
+  settingsOpen: false,
 };
 
 const GREETINGS = [
@@ -95,6 +97,14 @@ function render() {
   $("appLockOff").hidden = state.appLocked;
   $("appLockOn").hidden = !state.appLocked;
 
+  $("settingsButton").hidden = gated;
+  $("settingsButton").setAttribute("aria-expanded", String(state.settingsOpen));
+  $("settingsView").hidden = !state.settingsOpen;
+  $("mainView").hidden = state.settingsOpen;
+  $("legacyToggle").checked = state.legacy;
+  $("legacyToggle").disabled = !canEdit();
+  $("settingsLocked").hidden = canEdit();
+
   const list = $("list");
   list.replaceChildren(...visible.map(renderItem));
 
@@ -115,7 +125,11 @@ function renderItem(site) {
   info.append(name);
 
   const exceptions = WB.exceptionsOf(state.options, site).length;
+  const { word } = WB.parseEntry(site, true);
   const badgeTexts = [
+    // Say how an old-style entry behaves while the setting is off.
+    !state.legacy && word ? "needs 1.1 matching" : "",
+    !state.legacy && !word && site.includes("?") ? "\"?\" part ignored" : "",
     opts.exact ? "no subdomains" : "",
     opts.note ? "note" : "",
     exceptions ? `${exceptions} exception${exceptions > 1 ? "s" : ""}` : "",
@@ -246,7 +260,7 @@ function renderBlockCurrent() {
   const button = $("blockCurrent");
   const url = state.tab && state.tab.url;
   const site = url ? WB.siteOf(url) : null;
-  const show = Boolean(site) && !state.sites.includes(site) && !WB.isBlocked(state.sites, url, state.options);
+  const show = Boolean(site) && !state.sites.includes(site) && !WB.isBlocked(state.sites, url, state.options, state.legacy);
   button.hidden = !show;
   if (show) {
     button.textContent = `Block ${site}`;
@@ -293,6 +307,22 @@ $("blockCurrent").addEventListener("click", async (event) => {
 $("filterInput").addEventListener("input", (event) => {
   state.filter = event.target.value;
   render();
+});
+
+// ---------- Settings ----------
+
+function showSettings(open) {
+  state.settingsOpen = open;
+  render();
+  $(open ? "settingsBack" : "settingsButton").focus();
+}
+
+$("settingsButton").addEventListener("click", () => showSettings(!state.settingsOpen));
+$("settingsBack").addEventListener("click", () => showSettings(false));
+
+$("legacyToggle").addEventListener("change", async (event) => {
+  if (!canEdit()) return;
+  await WB.setLegacy(event.target.checked);
 });
 
 // ---------- Export / import ----------
@@ -413,6 +443,7 @@ browser.storage.onChanged.addListener((changes, area) => {
     const next = changes[WB.OPTIONS_KEY].newValue;
     state.options = next && typeof next === "object" ? next : {};
   }
+  if (changes[WB.LEGACY_KEY]) state.legacy = changes[WB.LEGACY_KEY].newValue === true;
   if (changes[WB.LOCK_KEY]) state.locked = Boolean(changes[WB.LOCK_KEY].newValue);
   if (changes[WB.APP_LOCK_KEY]) state.appLocked = Boolean(changes[WB.APP_LOCK_KEY].newValue);
   render();
@@ -422,11 +453,12 @@ async function init() {
   $("greeting").textContent = pickGreeting();
   for (const id of ["appPin", "unlockPin", "newPin", "newAppPin"]) WB.protectPinInput($(id));
   try {
-    [state.sites, state.locked, state.options, state.appLocked] = await Promise.all([
+    [state.sites, state.locked, state.options, state.appLocked, state.legacy] = await Promise.all([
       WB.getSites(),
       WB.hasLock(),
       WB.getOptions(),
       WB.hasLock(WB.APP_LOCK_KEY),
+      WB.getLegacy(),
     ]);
     [state.tab] = await browser.tabs.query({ active: true, currentWindow: true });
   } catch (error) {

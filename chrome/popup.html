@@ -11,6 +11,12 @@
     <img src="WebBlockIcon48.png" alt="">
     <h1>WebBlock</h1>
     <span id="greeting" class="greeting"></span>
+    <button id="settingsButton" type="button" class="icon-button" aria-label="Settings" title="Settings"
+            aria-expanded="false">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+        <path fill="currentColor" fill-rule="evenodd" d="M19.76 10.06L22.86 10.28L22.86 13.72L19.76 13.94L18.86 16.12L20.9 18.47L18.47 20.9L16.12 18.86L13.94 19.76L13.72 22.86L10.28 22.86L10.06 19.76L7.88 18.86L5.53 20.9L3.1 18.47L5.14 16.12L4.24 13.94L1.14 13.72L1.14 10.28L4.24 10.06L5.14 7.88L3.1 5.53L5.53 3.1L7.88 5.14L10.06 4.24L10.28 1.14L13.72 1.14L13.94 4.24L16.12 5.14L18.47 3.1L20.9 5.53L18.86 7.88ZM15.5 12a3.5 3.5 0 1 0-7 0a3.5 3.5 0 1 0 7 0Z"/>
+      </svg>
+    </button>
   </header>
 
   <form id="appLockForm" class="row" hidden>
@@ -22,6 +28,20 @@
   <p id="appLockStatus" role="status" aria-live="polite" class="error-text" hidden></p>
 
   <main id="app">
+  <div id="settingsView" hidden>
+    <button id="settingsBack" type="button">← Back</button>
+    <section>
+      <h2>Settings</h2>
+      <label class="check">
+        <input id="legacyToggle" type="checkbox">
+        <span>Version 1.1 matching</span>
+      </label>
+      <p class="muted">A bare word such as "reddit" blocks any address containing it, and the "?" part of an
+        entry counts, so "youtube.com/watch?v=abc" blocks only that video. Off by default.</p>
+      <p id="settingsLocked" class="muted" hidden>PIN lock is on. Go back and unlock to change this.</p>
+    </section>
+  </div>
+  <div id="mainView">
   <button id="blockCurrent" class="primary wide" type="button" hidden></button>
 
   <form id="addForm" class="row" style="margin-top: 8px">
@@ -87,6 +107,7 @@
       <button id="clearAppPinButton" type="button" class="danger wide">Turn off popup PIN</button>
     </div>
   </details>
+  </div>
   </main>
 
   <script src="lib.js"></script>

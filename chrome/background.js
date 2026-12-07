@@ -10,8 +10,8 @@ const MAX_RULES = 1000; // Chrome's limit on regex rules
 
 /** Replaces all dynamic rules with rules built from what is in storage right now. */
 async function applyRules() {
-  const [sites, options] = await Promise.all([WB.getSites(), WB.getOptions()]);
-  const candidates = WB.buildRules(sites, options, BLOCK_PAGE_URL);
+  const [sites, options, legacy] = await Promise.all([WB.getSites(), WB.getOptions(), WB.getLegacy()]);
+  const candidates = WB.buildRules(sites, options, BLOCK_PAGE_URL, legacy);
 
   // updateDynamicRules is all-or-nothing, so leave out any regex Chrome would refuse
   // (too large once compiled). The navigation check below still blocks those entries.
@@ -43,7 +43,7 @@ function syncRules() {
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local") return;
-  if (changes[WB.SITES_KEY] || changes[WB.OPTIONS_KEY]) syncRules();
+  if (changes[WB.SITES_KEY] || changes[WB.OPTIONS_KEY] || changes[WB.LEGACY_KEY]) syncRules();
 });
 
 // Pages send this before navigating, to be sure the rules reflect their latest change.
@@ -60,8 +60,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 // that change the address without loading a new page (such as leaving an allowed link).
 async function checkNavigation({ tabId, frameId, url }) {
   if (frameId !== 0) return;
-  const [sites, options] = await Promise.all([WB.getSites(), WB.getOptions()]);
-  if (!WB.isBlocked(sites, url, options)) return;
+  const [sites, options, legacy] = await Promise.all([WB.getSites(), WB.getOptions(), WB.getLegacy()]);
+  if (!WB.isBlocked(sites, url, options, legacy)) return;
   // "?late" tells the block page that the blocked URL is still in the tab's history.
   chrome.tabs.update(tabId, { url: `${BLOCK_PAGE_URL}?late#${url}` }).catch(() => {});
 }

@@ -43,8 +43,13 @@ async function init() {
 
   WB.protectPinInput($("pin"));
 
-  const [sites, locked, options] = await Promise.all([WB.getSites(), WB.hasLock(), WB.getOptions()]);
-  const matches = WB.findMatches(sites, target, options);
+  const [sites, locked, options, legacy] = await Promise.all([
+    WB.getSites(),
+    WB.hasLock(),
+    WB.getOptions(),
+    WB.getLegacy(),
+  ]);
+  const matches = WB.findMatches(sites, target, options, legacy);
   if (!matches.length) return; // already unblocked or opened directly
 
   const noted = matches.find((entry) => options[entry] && options[entry].note);

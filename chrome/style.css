@@ -98,6 +98,34 @@ header img {
   text-align: right;
 }
 
+.icon-button {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 28px;
+  min-height: 28px;
+  padding: 0;
+  color: var(--muted);
+  background: transparent;
+  border-color: transparent;
+}
+
+.greeting:empty + .icon-button {
+  margin-left: auto;
+}
+
+#settingsView .check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+
+#settingsView .check input {
+  width: 20px;
+  height: 20px;
+}
+
 .error-text {
   color: var(--danger);
   font-size: 0.9rem;

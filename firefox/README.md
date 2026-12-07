@@ -16,30 +16,19 @@
 - **Unblock from the block page**, or go back.
 - **Undo** a removal, and **search** the list once it has more than 8 sites.
 - **Export and import** your list as JSON.
+- **Version 1.1 matching** (optional, off by default): in Settings, behind the cog icon.
 - **Optional PIN lock** for removing and unblocking sites, plus a separate **popup PIN**.
 - Light and dark themes, and a greeting that changes with the time of day.
 
 ## Screenshots
 
-### Popup
+![Block page with the WebBlock popup open](screenshots/Screenshot%202026-12-07%20031422.png)
 
-<img src="screenshots/Screenshot%202026-12-07%20031337.png" alt="Firefox: popup" width="360">
-
-### PIN settings
-
-<img src="screenshots/Screenshot%202026-12-07%20031355.png" alt="Firefox: pin settings" width="360">
-
-### Block page
-
-<img src="screenshots/Screenshot%202026-12-07%20031422.png" alt="Firefox: block page" width="700">
-
-### Site options
-
-<img src="screenshots/Screenshot%202026-12-07%20031445.png" alt="Firefox: site options" width="360">
-
-### Note on the block page
-
-<img src="screenshots/Screenshot%202026-12-07%20031511.png" alt="Firefox: note on the block page" width="700">
+| Popup | PIN settings |
+| :---: | :---: |
+| ![Popup with an empty block list](screenshots/Screenshot%202026-12-07%20031337.png) | ![PIN lock and popup PIN settings](screenshots/Screenshot%202026-12-07%20031355.png) |
+| **Site options** | **Note on the block page** |
+| ![Subdomain and note options for a blocked site](screenshots/Screenshot%202026-12-07%20031445.png) | ![Custom note shown on the block page](screenshots/Screenshot%202026-12-07%20031511.png) |
 
 ## Installation
 
@@ -70,7 +59,9 @@ A temporary add-on is removed when Firefox closes.
 
 - The PINs are there to add friction, not security. Removing the extension resets everything.
 - The popup PIN only protects the popup. To require a PIN for unblocking from the block page, turn on the PIN lock.
-- Query strings are ignored: `youtube.com/watch?v=abc` blocks every `youtube.com/watch` page.
+- By default query strings are ignored: `youtube.com/watch?v=abc` blocks every `youtube.com/watch` page, and a bare word such as `reddit` blocks nothing.
+- With **Version 1.1 matching** on, a bare word blocks any address containing it, and a query must match (parameters in the order written). Turn it on if you are upgrading from 1.1 and relied on either.
+- Queries are kept for entries saved by 1.1, and for entries added while the setting is on.
 - Export saves the list of sites only, not notes, exceptions, subdomain settings or PINs.
 - An exception applies to the exact host you type (and `www.`), cannot include a `?` part, and does not override a more specific blocked entry. Each site can have up to 20.
 - Only pages you navigate to are blocked, not content embedded in other pages.
@@ -82,4 +73,4 @@ Your block list, notes and PIN hashes are kept in your browser's local extension
 
 ## License
 
-[MIT](../LICENSE) © 2026 cozyreplay
+[MIT](../LICENSE)

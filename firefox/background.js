@@ -7,10 +7,11 @@ const BLOCK_PAGE_URL = browser.runtime.getURL("blocked.html");
 
 let sites = [];
 let options = {};
+let legacy = false;
 // Options are read after the migration, which may move them to renamed entries.
 const ready = WB.migrateSites().then(async (list) => {
   sites = list;
-  options = await WB.getOptions();
+  [options, legacy] = await Promise.all([WB.getOptions(), WB.getLegacy()]);
 });
 
 browser.storage.onChanged.addListener((changes, area) => {
@@ -19,6 +20,7 @@ browser.storage.onChanged.addListener((changes, area) => {
     const next = changes[WB.SITES_KEY].newValue;
     sites = Array.isArray(next) ? next : [];
   }
+  if (changes[WB.LEGACY_KEY]) legacy = changes[WB.LEGACY_KEY].newValue === true;
   if (changes[WB.OPTIONS_KEY]) {
     const next = changes[WB.OPTIONS_KEY].newValue;
     options = next && typeof next === "object" ? next : {};
@@ -28,7 +30,7 @@ browser.storage.onChanged.addListener((changes, area) => {
 browser.webRequest.onBeforeRequest.addListener(
   async (details) => {
     await ready;
-    if (!WB.isBlocked(sites, details.url, options)) return {};
+    if (!WB.isBlocked(sites, details.url, options, legacy)) return {};
     return { redirectUrl: `${BLOCK_PAGE_URL}?url=${encodeURIComponent(details.url)}` };
   },
   { urls: ["http://*/*", "https://*/*"], types: ["main_frame"] },
@@ -40,7 +42,7 @@ browser.webRequest.onBeforeRequest.addListener(
 browser.tabs.onUpdated.addListener(async (tabId, { url }) => {
   if (!url) return;
   await ready;
-  if (!WB.isBlocked(sites, url, options)) return;
+  if (!WB.isBlocked(sites, url, options, legacy)) return;
   // "late" tells the block page that the blocked URL is still in the tab's history.
   browser.tabs.update(tabId, { url: `${BLOCK_PAGE_URL}?late=1&url=${encodeURIComponent(url)}` }).catch(() => {});
 });
