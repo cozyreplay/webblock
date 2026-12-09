@@ -121,4 +121,4 @@ The two folders share most of their code, so a fix in one usually belongs in the
 
 ## License
 
-[MIT](LICENSE) © 2026 cozyreplay
+[MIT](LICENSE)
